@@ -361,7 +361,7 @@ pub fn load_error(o: Opts, ok: List[bool]) -> str {
 
 /// aspen's version, the one `--version` prints.
 pub fn version() -> str {
-    "0.1.0"
+    "0.1.1"
 }
 
 fn stopped(o: Opts, status: int, out: str, err: str) -> Parsed {
