@@ -1,0 +1,134 @@
+#!/bin/sh
+# fetch-tree — build the pinned tree (the macOS oracle) from source.
+#
+#   tools/fetch-tree [--archive-dir DIR] [--pin FILE] [DEST]
+#   tools/fetch-tree --print-curl-argv URL OUT
+#
+# The release tarball named in aspen.pin ([tree] url, then mirror) is
+# fetched, REFUSED unless its sha256 is the pin, unpacked and built with the
+# system cc and make (nothing from Homebrew), and DEST/bin/tree is REFUSED
+# unless `tree --version` begins `tree v<pinned version> `. DEST defaults to
+# .oracle/tree; a CI job passes its scratch directory. A system path is
+# refused as DEST: the build never installs anywhere.
+#
+# --archive-dir takes the tarball from a directory (by its file name) instead
+# of the network; the digest check is the same, since the pin is what makes
+# an archive acceptable, never where it came from. --pin reads another pin
+# file (the rows' fixtures).
+#
+# A download is retried through any transient error (GitHub has answered a
+# release download with HTTP 618, which --retry alone does not count) and is
+# bounded in time. A source that fails for good prints
+# `FETCH-FAILURE <url> curl-exit=<n>`; the next source is tried; with none
+# left the tool exits 2. A digest mismatch exits 1 at once: bytes that moved
+# are not retried into acceptance. $FETCH_RETRY_DELAY is the seconds between
+# retries (default 5).
+set -eu
+ASPEN_ROOT=$(cd "$(dirname "$0")/.." && pwd)
+retry_delay=${FETCH_RETRY_DELAY:-5}
+
+# curl_argv URL OUT: the download's command, one word a line, so a row can read exactly what runs.
+curl_argv() {
+    printf '%s\n' curl -fsSL --retry 3 --retry-all-errors --retry-delay "$retry_delay" \
+        --connect-timeout 30 --max-time 600 -o "$2" "$1"
+}
+
+if [ "${1:-}" = "--print-curl-argv" ]; then
+    curl_argv "$2" "$3"
+    exit 0
+fi
+
+archive_dir= pinfile=$ASPEN_ROOT/aspen.pin dest=
+while [ $# -gt 0 ]; do
+    case $1 in
+    --archive-dir) archive_dir=$2; shift 2 ;;
+    --pin) pinfile=$2; shift 2 ;;
+    -*) echo "fetch-tree: unknown option $1" >&2; exit 64 ;;
+    *) dest=$1; shift ;;
+    esac
+done
+dest=${dest:-$ASPEN_ROOT/.oracle/tree}
+
+case $dest in
+/usr | /usr/* | /bin | /bin/* | /sbin | /sbin/* | /opt | /opt/* | /etc | /etc/* | /Library | /Library/* | /System | /System/*)
+    echo "fetch-tree: REFUSED — $dest is a system path; the build goes into a scratch directory" >&2
+    exit 1 ;;
+esac
+
+pin_val() {
+    awk -v k="$1" '
+        $0 == "[tree]" { in_s = 1; next }
+        /^\[/ { in_s = 0 }
+        in_s && $1 == k { sub(/^[^=]*= */, ""); gsub(/"/, ""); print; exit }
+    ' "$pinfile"
+}
+version=$(pin_val version)
+sha=$(pin_val sha256)
+if [ -z "$version" ] || [ -z "$sha" ]; then
+    echo "fetch-tree: REFUSED — $pinfile has no [tree] version and sha256" >&2
+    exit 1
+fi
+
+sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | cut -d' ' -f1
+    else
+        shasum -a 256 "$1" | cut -d' ' -f1
+    fi
+}
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/aspen-tree.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+archive=$tmp/tree.tgz
+
+if [ -n "$archive_dir" ]; then
+    name=$(basename "$(pin_val url)")
+    name=${name:-tree-$version.tgz}
+    [ -f "$archive_dir/$name" ] || [ -f "$archive_dir/tree-$version.tgz" ] || {
+        echo "fetch-tree: REFUSED — no $name in $archive_dir" >&2
+        exit 1
+    }
+    cp "$archive_dir/$name" "$archive" 2>/dev/null || cp "$archive_dir/tree-$version.tgz" "$archive"
+    echo "fetch-tree: $archive_dir/$name"
+else
+    got=
+    for key in url mirror; do
+        url=$(pin_val "$key")
+        [ -n "$url" ] || continue
+        echo "fetch-tree: $url"
+        rc=0
+        # shellcheck disable=SC2046
+        set -- $(curl_argv "$url" "$archive")
+        "$@" || rc=$?
+        if [ "$rc" -eq 0 ]; then
+            got=$url
+            break
+        fi
+        echo "FETCH-FAILURE $url curl-exit=$rc" >&2
+    done
+    [ -n "$got" ] || exit 2
+fi
+
+have=$(sha256 "$archive")
+if [ "$have" != "$sha" ]; then
+    echo "fetch-tree: REFUSED — tree-$version.tgz sha256 $have, pin wants $sha" >&2
+    exit 1
+fi
+echo "fetch-tree: sha256 $have OK"
+
+tar -xzf "$archive" -C "$tmp"
+src=$tmp/tree-$version
+[ -f "$src/Makefile" ] || { echo "fetch-tree: REFUSED — the archive has no tree-$version/Makefile" >&2; exit 1; }
+rm -rf "$dest"
+(cd "$src" && make -s CC="${CC:-cc}" CFLAGS=-O2 tree)
+mkdir -p "$dest/bin"
+cp "$src/tree" "$dest/bin/tree"
+
+line=$("$dest/bin/tree" --version | head -1)
+case $line in
+"tree v$version "*) echo "fetch-tree: $dest/bin/tree is $line" ;;
+*)
+    rm -rf "$dest"
+    echo "fetch-tree: REFUSED — the built tree says '$line', the pin is tree v$version" >&2
+    exit 1 ;;
+esac

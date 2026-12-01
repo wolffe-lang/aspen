@@ -11,3 +11,14 @@
 [c-aspen]
 repo = "tenseleyFlow/aspen"
 rev = "944a39821549ef674ca8f0369b31b5bb6c5620b3"
+
+# The oracle on the macOS leg: tree, built from its upstream release tarball
+# by `tools/fetch-tree`, accepted only on this sha256 (the same bytes from
+# the mirror). The Linux leg's tree is the Arch binary package pinned in
+# ci/oracle.Containerfile; both print `tree v2.3.2 `. Generated archives
+# (a forge's tag download) are not used: their bytes are not stable.
+[tree]
+version = "2.3.2"
+url = "https://oldmanprogrammer.net/tar/tree/tree-2.3.2.tgz"
+mirror = "https://distfiles.macports.org/tree/tree-2.3.2.tgz"
+sha256 = "6b941dd6cbecfb4d3250700e4d08d8e0c251488981dd4868b90d744234300e21"
