@@ -54,9 +54,9 @@ def macos_job():
     return m[1] if m else ''
 
 
-def fixture(version='2.3.2', extra=b''):
+def fixture(version='2.3.2', extra=b'', says=None):
     """A tarball shaped like upstream's: tree-<v>/Makefile, whose `tree` target writes a script."""
-    mk = ('tree:\n\tprintf \'#!/bin/sh\\necho "tree v%s (fixture)"\\n\' > tree && chmod +x tree\n' % version).encode() + extra
+    mk = ('tree:\n\tprintf \'#!/bin/sh\\necho "tree v%s (fixture)"\\n\' > tree && chmod +x tree\n' % (says or version)).encode() + extra
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode='w:gz') as t:
         info = tarfile.TarInfo('tree-%s/Makefile' % version)
@@ -179,7 +179,7 @@ def row_legs_agree(work):
         return 'Linux package version %s, pin %s' % (m[1] if m else None, p['version'])
     want = 'tree v%s ' % p['version']
     for rel in ('tools/oracle', 'tools/golden'):
-        if want not in (ROOT / rel).read_text().replace('"tree v2.3.2 "', want):
+        if ('"%s"*' % want) not in (ROOT / rel).read_text():
             return rel + ' does not accept ' + want
     return ('', 'both legs print "%s"' % want)
 
@@ -214,7 +214,7 @@ def row_refuses_moved(work):
 
 def row_wrong_version(work):
     w = Path(work)
-    body = fixture('2.3.3')
+    body = fixture(says='2.3.3')
     (w / 'tree-2.3.2.tgz').write_bytes(body)
     write_pin(w / 'pin', '2.3.2', body)
     code, out, err = run_tool(['--archive-dir', str(w), '--pin', str(w / 'pin'), str(w / 'dest')])
@@ -297,7 +297,9 @@ def row_argv(work):
         return 'tools/fetch-tree does not exist'
     code, out, err = run_tool(['--print-curl-argv', 'URL', 'OUT'])
     words = out.split()
-    need = ['-f', '--retry', '3', '--retry-all-errors', '--retry-delay', '1', '--connect-timeout', '30', '--max-time', '600']
+    if not any(w.startswith('-') and not w.startswith('--') and 'f' in w for w in words):
+        return 'missing: -f'
+    need = ['--retry', '3', '--retry-all-errors', '--retry-delay', '1', '--connect-timeout', '30', '--max-time', '600']
     missing = [n for n in need if n not in words]
     return ('missing: ' + ' '.join(missing)) if missing or code else ''
 
