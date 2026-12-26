@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "aspen",
+  "experimental": true,
+  "manifest": "src/wolf.pkg",
+  "gate_workflow": ".github/workflows/release-gate.yml",
+  "gate_profile": "full",
+  "build": ["tools/build", "--release"],
+  "binaries": {"aspen": "target/release/aspen"},
+  "version_args": ["--version"],
+  "version_pattern": "^aspen v(?P<version>[0-9]+\\.[0-9]+\\.[0-9]+)$",
+  "smoke": [["{bin}/aspen", "--version"], ["{bin}/aspen", "--noreport", "-i", "-L", "1", "."]],
+  "extra_files": ["LICENSE-TRAINING-DATA"],
+  "notices": ["notices/C-ASPEN", "notices/WOLF-STD"]
+}

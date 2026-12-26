@@ -14,7 +14,8 @@ def require(ok, row, reason):
 
 
 binary = Path(sys.argv[1]).resolve(strict=True)
-version = sys.argv[2]
+manifest = Path(__file__).resolve().parents[1] / "src/wolf.pkg"
+version, = re.findall(r'^\s*version:\s*"([^"\n]+)"', manifest.read_text(), re.M)
 headers = subprocess.check_output(["readelf", "-hW", "-lW", "-dW", binary], text=True, env={**os.environ, "LC_ALL": "C"})
 require(re.search(r"^\s*Class:\s+ELF64$", headers, re.M)
         and re.search(r"^\s*Machine:\s+Advanced Micro Devices X86-64$", headers, re.M)

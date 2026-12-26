@@ -1,0 +1,238 @@
+# Generated from ci.yml by the pinned release-adapter; checked for drift.
+name: release gate
+on:
+  workflow_call:
+    outputs:
+      tested-sha:
+        description: Exact tag commit whose complete release gate succeeded
+        value: ${{ jobs.complete.outputs.tested-sha }}
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.identity.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: identity
+        name: exact stable tag commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_TYPE" = tag
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" = "$GITHUB_SHA"
+          echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+  plan:
+    needs: verify
+    name: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tier: ${{ steps.plan.outputs.tier }}
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v4
+        if: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix') || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'release-matrix') }}
+        with:
+          fetch-depth: 2
+      - id: plan
+        if: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix') || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'release-matrix') }}
+        env:
+          EVENT: workflow_dispatch
+          ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          IN_JOBS: ${{ inputs.jobs }}
+        run: python3 ci/tiers.py plan --merge --github-output "$GITHUB_OUTPUT"
+
+      - name: local gate wiring proof
+        if: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix') || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'release-matrix') }}
+        run: python3 -I ci/local-gate-test.py
+      - name: local evidence gate
+        if: ${{ !(github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix') || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'release-matrix')) }}
+        run: echo 'Local gauntlet evidence is the gate; request ci or full-matrix for CI.'
+  plan-test:
+    name: the planner's own test
+    needs: plan
+    if: ${{ (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix') || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'release-matrix')) && (contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'plan-test')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 ci/tiers-test.py
+      - name: the toolchain fetch retried through any error (ci/fetch-retry-test.py)
+        run: python3 -I ci/fetch-retry-test.py
+
+      - name: release metadata and distribution notices
+        run: python3 -I ci/release-inputs.py
+
+  linux:
+    name: linux x86-64 (every gate)
+    needs: plan
+    if: ${{ (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix') || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'release-matrix')) && (contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'linux')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      ASPEN_ENGINE: docker
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: the pinned toolchain, by digest
+        run: tools/fetch-toolchain
+
+      - name: wolf fmt --check
+        if: ${{ !cancelled() }}
+        run: tools/check-fmt
+
+      - name: build, both tiers
+        if: ${{ !cancelled() }}
+        run: tools/build --all
+
+      - name: the unit tests, checked machine (fallbacks rerun, wolf-lang#817), native, lupin
+        if: ${{ !cancelled() }}
+        run: tools/check-test
+
+      - name: C aspen at aspen.pin, its tree clean
+        if: ${{ !cancelled() }}
+        run: |
+          tools/fetch-c-aspen
+          test -z "$(git -C .oracle/c-aspen status --porcelain --untracked-files=no)"
+
+      - name: the oracle's container (tree 2.3.2-1 by sha256), and C aspen built in it
+        if: ${{ !cancelled() }}
+        run: |
+          tools/in-container 'tree --version; id'
+          tools/in-container 'cd .oracle/c-aspen && ./configure >/dev/null && make -s && ./aspen --version'
+
+      - name: the oracle on the fixtures, native tier
+        if: ${{ !cancelled() }}
+        run: tools/in-container tools/oracle --bin target/native/aspen
+
+      - name: the oracle on the fixtures, release tier
+        if: ${{ !cancelled() }}
+        run: tools/in-container tools/oracle --bin target/release/aspen
+
+      - name: C aspen's golden suite against aspen, release tier (the oracle of record)
+        if: ${{ !cancelled() }}
+        run: tools/in-container tools/golden --bin target/release/aspen
+
+      - name: the differential fuzzer, C aspen's generator and whole flag pool
+        if: ${{ !cancelled() }}
+        run: tools/in-container tools/fuzz --bin target/release/aspen --n 200
+
+      - name: --asp-diff against C aspen itself (tree has none)
+        if: ${{ !cancelled() }}
+        run: tools/in-container "tools/aspdiff --bin $PWD/target/release/aspen --c-bin $PWD/.oracle/c-aspen/aspen"
+
+      - name: en_US.UTF-8, every differing golden case by collation alone
+        if: ${{ !cancelled() }}
+        run: tools/in-container tools/collation --bin target/release/aspen
+
+      - name: the perf rows, the listing and -s within 2x of C aspen (taskset -c 0-3)
+        if: ${{ !cancelled() }}
+        run: tools/in-container tools/perf --bin target/release/aspen
+
+      - name: the static x86-64 build, twice, and its digest (PAX)
+        if: ${{ !cancelled() }}
+        run: tools/mkaspen target/mkaspen
+
+      - name: the static ELF and a listing in a clean directory
+        if: ${{ !cancelled() }}
+        run: python3 -I ci/release-static.py target/mkaspen/aspen
+
+      - name: the oracle on the static binary
+        if: ${{ !cancelled() }}
+        run: tools/in-container tools/oracle --bin target/mkaspen/aspen
+
+      - name: the harnesses see a difference (the standing reds)
+        if: ${{ !cancelled() }}
+        run: tools/in-container tools/selftest target/release/aspen
+
+  macos:
+    name: macOS arm64
+    needs: plan
+    if: ${{ (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix') || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'release-matrix')) && (contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'macos')) }}
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: the pinned toolchain, by digest
+        run: tools/fetch-toolchain
+
+      - name: build, both tiers
+        if: ${{ !cancelled() }}
+        run: tools/build --all
+
+      - name: the unit tests, checked machine, native, lupin
+        if: ${{ !cancelled() }}
+        run: tools/check-test
+
+      - name: the oracle, built from the pinned source archive (tree 2.3.2, by sha256)
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -I ci/tree-pin-test.py
+          tools/fetch-tree "$RUNNER_TEMP/tree"
+          echo "$RUNNER_TEMP/tree/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/tree/bin/tree" --version
+          "$RUNNER_TEMP/tree/bin/tree" --version | grep -q '^tree v2\.3\.2 '
+
+      - name: C aspen at aspen.pin, built
+        if: ${{ !cancelled() }}
+        run: |
+          tools/fetch-c-aspen
+          test -z "$(git -C .oracle/c-aspen status --porcelain --untracked-files=no)"
+          cd .oracle/c-aspen && ./configure >/dev/null && make -s && ./aspen --version
+
+      - name: the oracle on the fixtures, release tier
+        if: ${{ !cancelled() }}
+        run: tools/oracle --bin target/release/aspen
+
+      - name: C aspen's golden suite against aspen, release tier
+        if: ${{ !cancelled() }}
+        run: tools/golden --bin target/release/aspen
+
+      - name: the differential fuzzer, the whole pool
+        if: ${{ !cancelled() }}
+        run: tools/fuzz --bin target/release/aspen --n 100
+
+      - name: --asp-diff against C aspen itself
+        if: ${{ !cancelled() }}
+        run: tools/aspdiff --bin "$PWD/target/release/aspen" --c-bin "$PWD/.oracle/c-aspen/aspen"
+
+  tier:
+    name: tier ${{ needs.plan.outputs.tier || 'unplanned' }}
+    if: ${{ (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix') || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'release-matrix')) && (!cancelled()) }}
+    needs:
+      - plan
+      - plan-test
+      - linux
+      - macos
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: every chosen job succeeded, every other was skipped
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 ci/tiers.py verdict
+
+  complete:
+    needs: [verify, tier]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.tier.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tested-sha: ${{ needs.verify.outputs.sha }}
+    steps:
+      - name: complete release profile
+        run: echo 'PROFILE-complete full'

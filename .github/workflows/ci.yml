@@ -120,6 +120,9 @@ jobs:
       - name: the toolchain fetch retried through any error (ci/fetch-retry-test.py)
         run: python3 -I ci/fetch-retry-test.py
 
+      - name: release metadata and distribution notices
+        run: python3 -I ci/release-inputs.py
+
   linux:
     name: linux x86-64 (every gate)
     needs: plan
@@ -189,6 +192,10 @@ jobs:
       - name: the static x86-64 build, twice, and its digest (PAX)
         if: ${{ !cancelled() }}
         run: tools/mkaspen target/mkaspen
+
+      - name: the static ELF and a listing in a clean directory
+        if: ${{ !cancelled() }}
+        run: python3 -I ci/release-static.py target/mkaspen/aspen
 
       - name: the oracle on the static binary
         if: ${{ !cancelled() }}
