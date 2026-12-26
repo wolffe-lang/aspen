@@ -68,12 +68,13 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - run: python3 ci/tiers-test.py
-      - name: the toolchain fetch retried through any error (ci/fetch-retry-test.py)
-        run: python3 -I ci/fetch-retry-test.py
 
       - name: release metadata and distribution notices
         run: python3 -I ci/release-inputs.py
+
+      - run: python3 ci/tiers-test.py
+      - name: the toolchain fetch retried through any error (ci/fetch-retry-test.py)
+        run: python3 -I ci/fetch-retry-test.py
 
   linux:
     name: linux x86-64 (every gate)
