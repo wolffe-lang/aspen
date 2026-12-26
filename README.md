@@ -1,23 +1,15 @@
 # aspen
 
-`tree(1)` in [wolf](https://github.com/wolffe-lang/wolf-lang): a recursive
-directory lister whose output is byte-identical to `tree` 2.3.2's.
+`tree(1)` in [Wolf](https://github.com/wolffe-lang/wolf-lang): a recursive
+directory lister that aims to match tree 2.3.2's output.
 
-The name is the maintainer's pick: in the Yellowstone trophic cascade the
-wolves' return let the aspens recover. Track 14 of the wolffe-lang org
-(ruling #102); lanes `apNN`. Public since 2026-10-21.
+A port of [C Aspen](https://github.com/tenseleyFlow/aspen) (MIT), which
+used tree 2.3.2 (GPL-2.0-or-later) as a reference. This port is
+GPL-3.0-or-later.
 
-## What it is
-
-A port of tenseleyFlow/aspen (MIT, the maintainer's), itself written with
-tree 2.3.2 (GPL-2.0-or-later) as reference; this repository
-GPL-3.0-or-later (ruling #103).
-
-The C implementation ([tenseleyFlow/aspen](https://github.com/tenseleyFlow/aspen),
-pinned in `aspen.pin`) is read and cited by `file:line`; the port has no
-dependency but wolf-std and is built static for
-[PAX](https://github.com/wolffe-lang/pax), where it is the system's
-`tree`.
+The C implementation is pinned in `aspen.pin` and may be read and cited
+by `file:line`. This port depends on wolf-std. A separate static build is
+available for [PAX](https://github.com/wolffe-lang/pax).
 
 ## The oracles
 
@@ -44,9 +36,9 @@ tree or, with `--ref`, against another aspen build.
 
 ## Status
 
-Nothing is released. aspen is byte-identical to tree 2.3.2 and to C
-aspen, in the C and C.UTF-8 locales, across tree's whole option surface
-but two (ap00's v1, then ap01): the listing and its filters (`-a -d -l -f
+Aspen aims to match tree 2.3.2 and C Aspen in the C and C.UTF-8 locales.
+The test suites cover most of tree's option surface: the listing and its
+filters (`-a -d -l -f
 -x -L -R -P -I --gitignore --gitfile --ignore-case --matchdirs --prune
 --info --infofile --filelimit --condense --fromfile --fromtabfile
 --fflinks --noreport --charset -o`), the columns (`-q -N -Q -p -u -g -s
@@ -87,6 +79,30 @@ as tree would (wolffe-lang/pax#184); exporting `LANG=C.UTF-8` alone does
 not change that while `/usr/lib/locale/C.utf8` is absent, and
 `TREE_CHARSET=UTF-8` is the override meanwhile.
 
+## Install the experimental release
+
+Download an archive and its matching `.sha256` file from the
+[release page](https://github.com/wolffe-lang/aspen/releases/tag/v0.1.0).
+Choose `x86_64-unknown-linux-gnu` on a glibc Linux x86-64 system, or
+`aarch64-apple-darwin` on an Apple Silicon Mac. In the download directory:
+
+```sh
+host=x86_64-unknown-linux-gnu   # or aarch64-apple-darwin
+archive=aspen-0.1.0-$host.tar.gz
+shasum -a 256 -c "$archive.sha256"  # or sha256sum -c "$archive.sha256"
+tar -xzf "$archive"
+mkdir -p "$HOME/.local/bin"
+install -m 755 "aspen-0.1.0-$host/aspen" "$HOME/.local/bin/aspen"
+"$HOME/.local/bin/aspen" --version
+```
+
+Stop if the checksum does not match. The executable prints `aspen v0.1.0`.
+Keep the archive for `LICENSE`, `THIRD-PARTY-NOTICES` and `BUILD.json`.
+The archive does not replace `tree` or include a static PAX executable.
+The corresponding project source is the tagged tree, including the build
+scripts and toolchain pins. The archive records the exact source commit,
+compiler and notices used to build it.
+
 ## Build
 
 The toolchain is fetched by digest (`wolf-toolchain.toml`): wolf 0.2.42,
@@ -103,8 +119,7 @@ tools/in-container tools/golden    # and the other harnesses, in podman or docke
 
 ## License
 
-GPL-3.0-or-later (`LICENSE`), with the org's training-data permission
-(`LICENSE-TRAINING-DATA`), as lope has it. aspen is a port of
-tenseleyFlow/aspen (MIT, the maintainer's), which was itself written with
-tree 2.3.2 (Steve Baker et al., GPL-2.0-or-later) as reference; tree is
-also run here as a black-box oracle.
+GPL-3.0-or-later (`LICENSE`), with separate training-data permission
+(`LICENSE-TRAINING-DATA`). The distribution notices credit the MIT-licensed C
+Aspen port input and the linked Wolf standard library and runtime. The tree
+2.3.2 oracle is not part of the distribution.
