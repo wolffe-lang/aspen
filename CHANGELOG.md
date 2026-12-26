@@ -1,6 +1,17 @@
 # Changelog
 
-## 0.1.0 (unreleased) — ap02a, std.time
+## 0.1.0 — 2026-12-26
+
+First experimental release of Aspen, a recursive directory lister with text,
+JSON, XML and HTML output. The Linux x86-64 and macOS arm64 archives install
+`aspen`, not a replacement `tree` command.
+
+This release supports depth and name filters, ignore files, metadata columns,
+and comparison of two trees. It refuses `--acl`, `--selinux`, and time columns
+in leap-second zones. Names sort by byte in every locale, and paths that are
+not valid UTF-8 cannot be opened or stat'ed.
+
+### Time zones and formatting
 
 `-D` and `--timefmt` take their local time from wolf-std's `std.time`
 (wolf 0.2.36's bundled std), and aspen's own zone reader, `src/clock`, is
@@ -21,7 +32,7 @@ gone.
   `times/` fixture of DST edges; `tools/check-rows` holds where the old
   zone reader's 21 test rows went (`tests/clock-rows.tsv`).
 
-## 0.1.0 (unreleased) — ap01, the second light
+### Formats, filters and comparison
 
 The rest of C aspen's surface at `aspen.pin` (`944a398`), ported from its
 `src/` (`docs/MAP.md`), on wolf 0.2.34.
@@ -60,11 +71,11 @@ The rest of C aspen's surface at `aspen.pin` (`944a398`), ported from its
   build their own paths and format the bracket column, and the main
   thread stats a chunk itself; the entry is back to ap00's size.
 
-## 0.1.0 (unreleased) — ap00, the first light
+### The original port
 
-A port of tenseleyFlow/aspen (MIT, the maintainer's), itself written with
-tree 2.3.2 (GPL-2.0-or-later) as reference; this repository
-GPL-3.0-or-later (ruling #103).
+Aspen is a port of [C Aspen](https://github.com/tenseleyFlow/aspen) (MIT),
+which used tree 2.3.2 (GPL-2.0-or-later) as a reference. This port is
+GPL-3.0-or-later.
 
 - The repository: the toolchain pinned by digest (wolf 0.2.33, lupin
   0.1.55, wolf-std `e036bec`), C aspen pinned by commit (`aspen.pin`,
