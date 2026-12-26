@@ -69,7 +69,7 @@ The rest of C aspen's surface at `aspen.pin` (`944a398`), ported from its
   `tools/collation` measures en_US.UTF-8's order.
 - Speed: `-s` gated at 2x of C aspen beside the listing; the stat tasks
   build their own paths and format the bracket column, and the main
-  thread stats a chunk itself; the entry is back to ap00's size.
+  thread stats a chunk itself.
 
 ### The original port
 
