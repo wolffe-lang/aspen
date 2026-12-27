@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 — 2026-12-26
+## 0.1.0 — 2026-12-28
 
 First experimental release of Aspen, a recursive directory lister with text,
 JSON, XML and HTML output. The Linux x86-64 and macOS arm64 archives install
